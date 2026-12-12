@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import random
+import subprocess
 import os
 import math
 import re
@@ -22,7 +23,7 @@ RYANAIR_AIRPORTS = "https://www.ryanair.com/api/views/locate/5/airports/en/activ
 AIRPORTS = airportsdata.load("IATA")
 RYANAIR_MIN_DELAY = float(os.getenv("RYANAIR_MIN_DELAY", "0"))
 RYANAIR_MAX_DELAY = float(os.getenv("RYANAIR_MAX_DELAY", "0"))
-WIZZAIR_FALLBACK_VERSION = "29.14.0"
+WIZZAIR_FALLBACK_VERSION = "29.31.1"
 WIZZAIR_MIN_DELAY = float(os.getenv("WIZZAIR_MIN_DELAY", "0"))
 WIZZAIR_MAX_DELAY = float(os.getenv("WIZZAIR_MAX_DELAY", "0"))
 WIZZAIR_WINDOW_DAYS = 30
@@ -269,30 +270,45 @@ _WIZZAIR_RATES_LOCK = threading.Lock()
 def _wizzair_api_version(client: httpx.Client, html: str | None = None) -> str:
     """Resolve the current booking API version, scraping the SPA start page."""
     global _WIZZAIR_VERSION_CACHE
+    override = os.getenv("WIZZAIR_API_VERSION")
+    if override:
+        return override
     now = time_module.monotonic()
     if _WIZZAIR_VERSION_CACHE is not None and now - _WIZZAIR_VERSION_CACHE[0] < _WIZZAIR_VERSION_TTL:
         return _WIZZAIR_VERSION_CACHE[1]
     version = WIZZAIR_FALLBACK_VERSION
-    try:
-        if html is None:
+    if html is None:
+        try:
             response = client.get("https://www.wizzair.com/en-gb")
-            response.raise_for_status()
-            html = response.text
+            if response.status_code == 200:
+                html = response.text
+        except (httpx.HTTPError, OSError):
+            html = None
+    if html:
         match = re.search(r"be\.wizzair\.com/(\d+\.\d+\.\d+)/Api", html)
         if match:
             version = match.group(1)
-    except (httpx.HTTPError, OSError):
-        pass
+    if version == WIZZAIR_FALLBACK_VERSION:
+        try:
+            completed = subprocess.run(
+                ["curl", "-sS", "--max-time", "10", "-A",
+                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                 "https://www.wizzair.com/en-gb"],
+                capture_output=True, text=True, timeout=15)
+            match = re.search(r"be\.wizzair\.com/(\d+\.\d+\.\d+)/Api", completed.stdout or "")
+            if match:
+                version = match.group(1)
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+            pass
     _WIZZAIR_VERSION_CACHE = (now, version)
     return version
 
 
 def _wizzair_handshake(client: httpx.Client) -> str:
-    """Warm cookies and open an anonymous session; return the API version."""
-    warmup = client.get("https://www.wizzair.com/en-gb")
-    warmup.raise_for_status()
-    version = _wizzair_api_version(client, html=warmup.text)
-    response = client.get(f"https://be.wizzair.com/{version}/Api/userSession/new")
+    """Resolve the API version and open an anonymous session."""
+    version = _wizzair_api_version(client)
+    response = client.get(f"https://be.wizzair.com/{version}/Api/userSession/new",
+                         headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"})
     response.raise_for_status()
     return version
 
