@@ -84,3 +84,18 @@ def test_fetch_wizzair_currency_conversion_to_eur():
     assert len(offers) == 1
     assert abs(offers[0]["price"] - 10.0) < 1e-9
     assert offers[0]["currency"] == "EUR"
+
+def test_wizzair_handshake_succeeds_when_warmup_returns_405():
+    from unittest.mock import patch, MagicMock
+    import os
+    warmup_resp = MagicMock(status_code=405, text="")
+    session_resp = MagicMock(status_code=200)
+    session_resp.raise_for_status = lambda: None
+    client = MagicMock()
+    client.get.side_effect = [warmup_resp, session_resp]
+    os.environ["WIZZAIR_API_VERSION"] = "29.31.1"
+    try:
+        version = providers._wizzair_handshake(client)
+        assert version == "29.31.1"
+    finally:
+        os.environ.pop("WIZZAIR_API_VERSION", None)
