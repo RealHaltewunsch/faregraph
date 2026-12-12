@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-import psycopg
 import airportsdata
 import httpx
 from fastapi import FastAPI, HTTPException
@@ -56,6 +55,7 @@ def airport_info(code: str) -> dict:
 
 
 def connect():
+    import psycopg
     return psycopg.connect(DATABASE_URL, autocommit=True)
 
 
@@ -379,6 +379,53 @@ def load_transfer_neighbors(provider: str, max_distance_km: float) -> dict[str, 
         neighbors.setdefault(origin.strip(), {})[destination.strip()] = float(distance)
     return neighbors
 
+def _haversine_km(lat1, lon1, lat2, lon2):
+    if None in (lat1, lon1, lat2, lon2):
+        return None
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def load_transfer_neighbors_multi(providers: set[str], max_distance_km: float) -> dict[str, dict[str, float]]:
+    """Merge transfer neighbors across multiple providers, adding haversine distances
+    for cross-provider airport pairs not present in any single provider's table."""
+    merged: dict[str, dict[str, float]] = {}
+    all_airports: set[str] = set()
+    for provider in providers:
+        n = load_transfer_neighbors(provider, max_distance_km)
+        for origin, dests in n.items():
+            merged.setdefault(origin, {}).update(dests)
+        with connect() as con, con.cursor() as cur:
+            cur.execute("SELECT code FROM provider_airports WHERE provider=%s", (provider,))
+            all_airports |= {r[0].strip() for r in cur.fetchall()}
+    if max_distance_km > 0 and len(providers) > 1:
+        coords = {}
+        for code in all_airports:
+            info = AIRPORTS.get(code, {})
+            if info.get("lat") is not None and info.get("lon") is not None:
+                coords[code] = (float(info["lat"]), float(info["lon"]))
+        with connect() as con, con.cursor() as cur:
+            cur.execute("SELECT code, latitude, longitude FROM provider_airports")
+            for code, lat, lon in cur.fetchall():
+                code = code.strip()
+                if code not in coords and lat is not None and lon is not None:
+                    coords[code] = (float(lat), float(lon))
+        for origin in all_airports:
+            if origin not in coords:
+                continue
+            for dest in all_airports:
+                if dest == origin or dest not in coords:
+                    continue
+                if dest in merged.get(origin, {}):
+                    continue
+                d = _haversine_km(coords[origin][0], coords[origin][1], coords[dest][0], coords[dest][1])
+                if d is not None and d <= max_distance_km:
+                    merged.setdefault(origin, {})[dest] = float(d)
+    return merged
 
 def _serialize_offers(offers: list[dict]) -> str:
     payload = []
@@ -837,7 +884,7 @@ def _stored_offers(job_id: uuid.UUID) -> list[dict]:
     with connect() as con, con.cursor() as cur:
         cur.execute("""
             SELECT id,airline,flight_number,origin,destination,departure_time,arrival_time,
-              price,currency,booking_url
+              price,currency,booking_url,provider
             FROM flight_offers WHERE search_job_id=%s ORDER BY departure_time,price
         """, (job_id,))
         rows = cur.fetchall()
@@ -851,6 +898,7 @@ def _stored_offers(job_id: uuid.UUID) -> list[dict]:
             "origin": origin, "destination": destination,
             "departure_time": row[5], "arrival_time": row[6], "price": float(row[7]),
             "currency": row[8].strip(), "booking_url": row[9],
+            "provider": (row[10] or "").strip(),
             "origin_airport": origin_airport,
             "destination_airport": airport_info(destination),
         })
@@ -1135,8 +1183,6 @@ def find_routes(query: RouteQuery):
             raise HTTPException(409, "Alle ausgewählten Datensätze müssen abgeschlossen sein")
         settings_list = [jobs_by_id[job_id]["settings"] for job_id in job_ids]
         providers = {settings["provider"] for settings in settings_list}
-        if len(providers) != 1:
-            raise HTTPException(422, "Kombinierte Datensätze müssen dieselbe Datenquelle verwenden")
         collected_transfer_km = min(
             float(settings.get("max_airport_transfer_km", 0)) for settings in settings_list
         )
@@ -1189,7 +1235,7 @@ def find_routes(query: RouteQuery):
         cur.execute("""
             SELECT DISTINCT ON (provider,airline,flight_number,origin,destination,departure_time,arrival_time)
               id,airline,flight_number,origin,destination,departure_time,arrival_time,
-              price,currency,booking_url
+              price,currency,booking_url,provider
             FROM flight_offers
             WHERE search_job_id = ANY(%s)
               AND departure_time >= %s AND departure_time < %s
@@ -1202,6 +1248,7 @@ def find_routes(query: RouteQuery):
         item = {"id": row[0], "airline": row[1], "flight_number": row[2], "origin": row[3].strip(),
                 "destination": row[4].strip(), "departure_time": row[5], "arrival_time": row[6],
                 "price": float(row[7]), "currency": row[8].strip(), "booking_url": row[9],
+                "provider": (row[10] or "").strip(),
                 "origin_airport": airport_info(row[3]), "destination_airport": airport_info(row[4])}
         by_origin.setdefault(item["origin"], []).append(item)
     for origin_offers in by_origin.values():
@@ -1214,7 +1261,7 @@ def find_routes(query: RouteQuery):
     target_stay_hours = query.min_target_stay_hours
     if required_visits and not target_stay_hours:
         target_stay_hours = max(int(settings.get("min_target_stay_hours", 0)) for settings in settings_list)
-    transfer_neighbors = load_transfer_neighbors(next(iter(providers)), query.max_airport_transfer_km)
+    transfer_neighbors = load_transfer_neighbors_multi(providers, query.max_airport_transfer_km)
     results: list[dict] = []
 
     def walk(
