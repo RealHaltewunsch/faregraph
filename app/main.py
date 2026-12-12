@@ -200,7 +200,7 @@ class JobCreate(BaseModel):
     max_price_per_leg: float = Field(default=80, gt=0, le=1000)
     max_destinations_per_node: int = Field(default=12, ge=1, le=50)
     max_airport_transfer_km: float = Field(default=0, ge=0, le=5000)
-    provider: Literal["demo", "ryanair"] = "ryanair"
+    provider: Literal["demo", "ryanair", "wizzair"] = "ryanair"
 
     @model_validator(mode="after")
     def validate_dates(self):
@@ -634,8 +634,8 @@ def nearby_provider_airports(codes: str, radius_km: float = 150, provider: str =
         raise HTTPException(400, "Bitte mindestens einen dreistelligen IATA-Code eingeben")
     if radius_km <= 0 or radius_km > 1000:
         raise HTTPException(400, "Der Radius muss zwischen 1 und 1000 km liegen")
-    if provider != "ryanair":
-        raise HTTPException(400, "Nahe Startflughäfen werden derzeit für Ryanair angeboten")
+    if provider not in ("ryanair", "wizzair"):
+        raise HTTPException(400, "Nahe Startflughäfen werden derzeit für Ryanair und Wizz Air angeboten")
 
     origin_info = []
     for code in origins:
