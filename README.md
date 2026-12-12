@@ -31,14 +31,14 @@ systems.
 ### Features
 
 - on-demand collection instead of permanent crawling
-- Ryanair as the default live data source
+- Ryanair as the default live data source; Wizz Air as a second live source
 - PostgreSQL storage for all search jobs and offers
 - configurable date window, price limit and maximum search depth
 - correct local departure and arrival times
 - separate display of total trip duration and actual flight time
 - route search with a configurable minimum stay after arrival
 - ground transfers between airports within a configurable radius
-- automatically add nearby active Ryanair airports as departure airports
+- automatically add nearby active Ryanair and Wizz Air airports as departure airports
 - optional destination region with nearby airports and searches to, from or
   round-trip through that region
 - price-data timestamps, relative age and one-click recollection of a dataset
@@ -189,14 +189,15 @@ Open the **Collect data** tab.
 2. Enter one or more departure airports as IATA codes, for example `NRN` or
    `CGN,DUS,NRN`.
 3. Optional: Set the radius to, for example, `150 km` and click
-   **Add nearby Ryanair airports**. FareGraph adds active Ryanair airports
-   within the radius and displays their distances.
+   **Add nearby Ryanair airports**. FareGraph adds active airports of the
+   selected provider (Ryanair or Wizz Air) within the radius and displays
+   their distances.
 4. For a targeted search, enter one or more comma-separated destination
    airports. You can expand
-   this region independently with **Add nearby Ryanair airports to destination**.
+   this region independently with **Add nearby airports to destination**.
 5. Select the earliest and latest possible departure dates.
 6. Set the trip duration, maximum number of flights and price limit.
-7. Choose **Ryanair live** or use **Demo data** for a safe test.
+7. Choose **Ryanair live**, **Wizz Air live** or use **Demo data** for a safe test.
 8. Click **Start search**.
 
 The job runs in the background. The interface displays the elapsed search time,
@@ -207,9 +208,9 @@ current level, number of requests, cache hits and found offers live.
 | Setting | Meaning |
 | --- | --- |
 | Departure airports | Airports from which the initial search starts |
-| Nearby-airport radius | Adds active Ryanair departure airports; it does not change ground transfers within a route |
+| Nearby-airport radius | Adds active Ryanair and Wizz Air departure airports; it does not change ground transfers within a route |
 | Desired destination airports | Comma-separated target region shown for one-way and round-trip searches; each listed airport is accepted as a target |
-| Destination radius | Adds active Ryanair airports around the desired destination |
+| Destination radius | Adds active Ryanair and Wizz Air airports around the desired destination |
 | Search type | Collect flexibly anywhere, one-way to a target, or there and back |
 | Minimum stay at destination | For round trips, earliest return departure after actual arrival at a target |
 | Earliest/latest departure | Date window for the first flights, up to 92 days (about three months) |
@@ -320,9 +321,11 @@ All configuration values are stored in `.env`:
 | `DATABASE_URL` | – | App connection to the database; the password must match |
 | `POSTGRES_DATA_PATH` | `./data/postgres` | Persistent storage location for PostgreSQL data |
 | `CACHE_TTL_HOURS` | `3` | Cache lifetime for reusable fare requests shared by all search jobs |
-| `AIRPORT_CATALOG_TTL_DAYS` | `7` | Cache lifetime for the Ryanair airport catalogue |
+| `AIRPORT_CATALOG_TTL_DAYS` | `7` | Cache lifetime for the provider airport catalogue |
 | `RYANAIR_MIN_DELAY` | `0` | Optional minimum delay between Ryanair requests |
 | `RYANAIR_MAX_DELAY` | `0` | Optional maximum delay between Ryanair requests |
+| `WIZZAIR_MIN_DELAY` | `0` | Optional minimum delay between Wizz Air requests |
+| `WIZZAIR_MAX_DELAY` | `0` | Optional maximum delay between Wizz Air requests |
 
 The fixed delay is disabled by default. FareGraph still respects `Retry-After`
 for HTTP `429` responses. Temporary network and server errors are retried with
@@ -394,7 +397,8 @@ Split very large searches into smaller date windows or lower search depths.
 
 #### Times or prices differ
 
-FareGraph validates Ryanair offers against the timetable and displays times in
+FareGraph validates Ryanair offers against the timetable; Wizz Air arrival
+times are estimates based on great-circle distance. Times are displayed in
 the local timezone of each airport. Airline data may still change at short
 notice. The airline's booking page is always authoritative.
 
@@ -411,7 +415,8 @@ IP addresses that must be adapted. The corresponding Compose service uses the
 
 ### Current limitations
 
-- Ryanair is currently the only live source; Wizz Air, easyJet and Eurowings are planned
+- Live sources are Ryanair (default) and Wizz Air; easyJet and Eurowings are planned
+- Wizz Air limitations: day-level cheapest fare pricing (no per-departure price), no flight numbers, arrival times estimated from great-circle distance
 - unofficial airline data is not guaranteed to be complete
 - no automatic booking
 - no automatic calculation of train, bus or taxi time for ground transfers
@@ -476,14 +481,14 @@ auf anderen Docker-Systemen.
 ## Funktionen
 
 - bedarfsgesteuertes Sammeln statt permanentem Crawling
-- Ryanair als voreingestellte Live-Datenquelle
+- Ryanair als voreingestellte Live-Datenquelle; Wizz Air als zweite Live-Quelle
 - PostgreSQL-Speicherung aller Suchaufträge und Angebote
 - frei wählbares Datumsfenster, Preislimit und maximale Suchtiefe
 - korrekte lokale Abflug- und Ankunftszeiten
 - getrennte Anzeige von Reisezeit und tatsächlicher Flugzeit
 - Routensuche mit einstellbarem Mindestaufenthalt ab Ankunft
 - Flughafenwechsel am Boden innerhalb eines einstellbaren Radius
-- nahe aktive Ryanair-Flughäfen automatisch zu den Startflughäfen hinzufügen
+- nahe aktive Ryanair- und Wizz-Air-Flughäfen automatisch zu den Startflughäfen hinzufügen
 - Routendarstellung auf einer interaktiven Karte
 - gemeinsame Direktziele aus zwei gesammelten Datensätzen finden
 - deutscher und englischer Bedienmodus
@@ -637,14 +642,15 @@ Die Gesundheitsprüfung sollte eine Antwort mit `"status":"ok"` liefern.
    `NRN` oder `CGN,DUS,NRN`.
 3. Optional: Stelle den Radius auf beispielsweise `150 km` und klicke auf
    **Nahe Ryanair-Flughäfen hinzufügen**. FareGraph ergänzt aktive
-   Ryanair-Flughäfen im Umkreis und zeigt deren Entfernung an.
+   Flughäfen des gewählten Providers (Ryanair oder Wizz Air) im Umkreis
+   und zeigt deren Entfernung an.
 4. Trage bei einer zielgerichteten Suche einen oder mehrere komma-getrennte
    Wunschziel-Flughäfen ein. Mit **Nahe
-   Ryanair-Flughäfen zum Ziel hinzufügen** lässt sich diese Zielregion separat
+   Flughäfen zum Ziel hinzufügen** lässt sich diese Zielregion separat
    erweitern.
 5. Wähle das früheste und späteste mögliche Startdatum.
 6. Lege Reisedauer, maximale Zahl der Flüge und Preislimit fest.
-7. Wähle **Ryanair live** oder für einen ungefährlichen Test **Demo-Daten**.
+7. Wähle **Ryanair live**, **Wizz Air live** oder für einen ungefährlichen Test **Demo-Daten**.
 8. Klicke auf **Suche starten**.
 
 Der Auftrag läuft im Hintergrund. Die Oberfläche zeigt Suchzeit, aktuelle
@@ -655,9 +661,9 @@ Ebene, Zahl der Abfragen, Cache-Treffer und gefundene Angebote live an.
 | Einstellung | Bedeutung |
 | --- | --- |
 | Startflughäfen | Flughäfen, von denen die erste Suche beginnt |
-| Radius für nahe Flughäfen | Ergänzt weitere aktive Ryanair-Startflughäfen; verändert nicht den Bodenwechsel einer Route |
+| Radius für nahe Flughäfen | Ergänzt weitere aktive Ryanair- und Wizz-Air-Startflughäfen; verändert nicht den Bodenwechsel einer Route |
 | Wunschziel-Flughäfen | Komma-getrennte Zielregion für einfache Hinreise oder Hin- und Rückreise; jeder eingetragene Flughafen gilt als passendes Ziel |
-| Zielradius | Ergänzt aktive Ryanair-Flughäfen rund um das Wunschziel |
+| Zielradius | Ergänzt aktive Ryanair- und Wizz-Air-Flughäfen rund um das Wunschziel |
 | Suchart | Sammelt flexibel egal wohin, als einfache Hinreise oder hin und zurück |
 | Mindestaufenthalt am Wunschziel | Bei Hin und zurück frühester Rückflug ab tatsächlicher Ankunft am Ziel |
 | Frühester/spätester Start | Datumsfenster für die ersten Abflüge, maximal 92 Tage (etwa drei Monate) |
@@ -767,9 +773,11 @@ Alle Einstellungen liegen in `.env`:
 | `DATABASE_URL` | – | Verbindung der App zur Datenbank; Passwort muss übereinstimmen |
 | `POSTGRES_DATA_PATH` | `./data/postgres` | dauerhafter Speicherort der PostgreSQL-Daten |
 | `CACHE_TTL_HOURS` | `3` | Lebensdauer wiederverwendbarer Preisabfragen für alle Suchaufträge |
-| `AIRPORT_CATALOG_TTL_DAYS` | `7` | Lebensdauer des Ryanair-Flughafenkatalogs |
+| `AIRPORT_CATALOG_TTL_DAYS` | `7` | Lebensdauer des Provider-Flughafenkatalogs |
 | `RYANAIR_MIN_DELAY` | `0` | optionale minimale Pause zwischen Ryanair-Anfragen |
 | `RYANAIR_MAX_DELAY` | `0` | optionale maximale Pause zwischen Ryanair-Anfragen |
+| `WIZZAIR_MIN_DELAY` | `0` | optionale minimale Pause zwischen Wizz-Air-Anfragen |
+| `WIZZAIR_MAX_DELAY` | `0` | optionale maximale Pause zwischen Wizz-Air-Anfragen |
 
 Die feste Pause ist standardmäßig deaktiviert. Bei HTTP `429` berücksichtigt
 FareGraph weiterhin `Retry-After`. Vorübergehende Netzwerk- und Serverfehler
@@ -844,9 +852,10 @@ Datumsfenster oder geringere Suchtiefen aufgeteilt werden.
 
 ### Zeiten oder Preise weichen ab
 
-FareGraph prüft Ryanair-Angebote gegen den Flugplan und zeigt Zeiten in der
-lokalen Zeitzone des jeweiligen Flughafens. Airline-Daten können sich dennoch
-kurzfristig ändern. Maßgeblich ist immer die Buchungsseite der Airline.
+FareGraph prüft Ryanair-Angebote gegen den Flugplan; Wizz-Air-Ankunftszeiten
+sind Schätzungen auf Basis der Orthodromie. Zeiten werden in der lokalen
+Zeitzone des jeweiligen Flughafens angezeigt. Airline-Daten können sich
+dennoch kurzfristig ändern. Maßgeblich ist immer die Buchungsseite der Airline.
 
 ## Öffentlicher Zugriff
 
@@ -862,7 +871,8 @@ normalen `docker compose up -d` nicht gestartet.
 
 ## Aktuelle Grenzen
 
-- Live-Datenquelle ist derzeit nur Ryanair; Wizz Air, easyJet und Eurowings sind geplant
+- Live-Datenquellen sind Ryanair (Standard) und Wizz Air; easyJet und Eurowings sind geplant
+- Wizz Air-Grenzen: tagesgenaue günstigster-Tarif-Preise (kein Preis pro Abflug), keine Flugnummern, geschätzte Ankunftszeiten auf Basis der Orthodromie
 - keine Garantie auf Vollständigkeit der inoffiziellen Airline-Daten
 - keine automatische Buchung
 - keine automatische Berechnung von Bahn-, Bus- oder Taxizeit bei Bodenwechseln
